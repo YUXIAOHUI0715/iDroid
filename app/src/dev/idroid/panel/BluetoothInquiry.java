@@ -137,9 +137,9 @@ final class BluetoothInquiry extends BroadcastReceiver {
                     byte[] record = BluetoothDiscovery.accessory(MacAddress.fromString(device.getAddress()).toByteArray(),
                             deviceClass(cls), 0, device.getName());
                     if (record != null && write(fds, record)) audio.route(record, SystemClock.elapsedRealtime());
+                    if (observeAccessory) receiver.awaitAccessory(fds, adapter, pairing, requested, BluetoothDiscovery.SCAN_MS);
+                    return;
                 }
-                if (observeAccessory) receiver.awaitAccessory(fds, adapter, pairing, requested, BluetoothDiscovery.SCAN_MS);
-                return;
             }
         }
         IntentFilter filter = new IntentFilter(BluetoothDevice.ACTION_FOUND);

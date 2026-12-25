@@ -154,7 +154,12 @@ STUBS = {
     """,
     "dev.idroid.panel.BluetoothOutput": """
         static boolean hasActive = true;
+        static int activeCallsLeft = -1;
         static android.bluetooth.BluetoothDevice active(android.content.Context c, android.bluetooth.BluetoothAdapter a) {
+            if (activeCallsLeft >= 0) {
+                if (activeCallsLeft == 0) return null;
+                --activeCallsLeft;
+            }
             return hasActive ? new android.bluetooth.BluetoothDevice() : null;
         }
     """,
@@ -193,6 +198,7 @@ public class InquiryReplay {
         BluetoothAdapter.bondedConnected = false;
         BluetoothAdapter.connectedState = BluetoothProfile.STATE_CONNECTED;
         BluetoothOutput.hasActive = true;
+        BluetoothOutput.activeCallsLeft = -1;
         Kernel.carPlay = true;
         Intent.action = BluetoothDevice.ACTION_ACL_CONNECTED;
         Intent.transport = BluetoothDevice.TRANSPORT_BREDR;
@@ -273,6 +279,23 @@ public class InquiryReplay {
         BluetoothOutput.hasActive = false;
         Os.deadline = 10_000;
         scan(BluetoothProfile.A2DP, false, false, true);
+        check(BluetoothAdapter.cancelled == 6000);
+        check(Log.last == null);
+
+        // API 37 with connected A2DP whose route disappears during the 1.28 s handoff delay
+        // must fall through to Classic discovery instead of returning empty.
+        resetAudio();
+        BluetoothOutput.activeCallsLeft = 1;
+        Os.deadline = 10_000;
+        SystemClock.now = 350;
+        BluetoothAdapter.connected = BluetoothProfile.A2DP;
+        BluetoothAdapter.started = BluetoothAdapter.cancelled = Os.written = -1;
+        Os.ended = false;
+        Os.acl = false;
+        BluetoothInquiry.scan(new Context(), new StructPollfd[]{new StructPollfd()},
+                new BluetoothDiscovery(), new BluetoothPairing(), 0);
+        check(Os.written == -1);
+        check(BluetoothAdapter.started == 350 + 1280);
         check(BluetoothAdapter.cancelled == 6000);
         check(Log.last == null);
 
