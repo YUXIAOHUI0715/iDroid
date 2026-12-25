@@ -29,29 +29,38 @@ STUBS = {
         public static int w(String tag, String msg) { last = msg; return 0; }
     """,
     "android.media.AudioDeviceInfo": """
-        public static final int TYPE_BLUETOOTH_SCO = 7, TYPE_BLE_HEADSET = 26;
+        public static final int TYPE_BLUETOOTH_SCO = 7, TYPE_BLE_HEADSET = 26, TYPE_BLE_SPEAKER = 27;
         private final int type;
         public AudioDeviceInfo(int type) { this.type = type; }
         public int getType() { return type; }
     """,
     "android.media.AudioManager": """
-        public static final int MODE_NORMAL = 0, MODE_IN_CALL = 2;
+        public static final int MODE_NORMAL = 0, MODE_IN_CALL = 2, GET_DEVICES_OUTPUTS = 2;
         public static boolean musicActive, scoOn;
         public static int mode = MODE_NORMAL;
         public static AudioDeviceInfo commDevice;
+        public static AudioDeviceInfo[] outputs = new AudioDeviceInfo[0];
         public boolean isMusicActive() { return musicActive; }
         public int getMode() { return mode; }
         public boolean isBluetoothScoOn() { return scoOn; }
         public AudioDeviceInfo getCommunicationDevice() { return commDevice; }
+        public AudioDeviceInfo[] getDevices(int flags) { return outputs; }
     """,
     "android.content.BroadcastReceiver": "public void onReceive(Context c, Intent i) {}",
     "android.content.Intent": """
+        public static String action = android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED;
         public static int transport = android.bluetooth.BluetoothDevice.TRANSPORT_BREDR;
-        public String getAction() { return android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED; }
-        public <T> T getParcelableExtra(String name) { return null; }
+        public static int connState = android.bluetooth.BluetoothAdapter.STATE_CONNECTED;
+        public static android.bluetooth.BluetoothDevice extraDevice;
+        public String getAction() { return action; }
+        public <T> T getParcelableExtra(String name) {
+            if (android.bluetooth.BluetoothDevice.EXTRA_DEVICE.equals(name)) return (T) extraDevice;
+            return null;
+        }
         public String getStringExtra(String name) { return null; }
         public int getIntExtra(String name, int fallback) {
             if (android.bluetooth.BluetoothDevice.EXTRA_TRANSPORT.equals(name)) return transport;
+            if (android.bluetooth.BluetoothAdapter.EXTRA_CONNECTION_STATE.equals(name)) return connState;
             return fallback;
         }
         public short getShortExtra(String name, short fallback) { return fallback; }
@@ -89,15 +98,18 @@ STUBS = {
     """,
     "android.bluetooth.BluetoothDevice": """
         public static final int TRANSPORT_AUTO=0, TRANSPORT_BREDR=1, TRANSPORT_LE=2,
-            DEVICE_TYPE_UNKNOWN=0, DEVICE_TYPE_CLASSIC=1, DEVICE_TYPE_DUAL=3;
+            DEVICE_TYPE_UNKNOWN=0, DEVICE_TYPE_CLASSIC=1, DEVICE_TYPE_LE=2, DEVICE_TYPE_DUAL=3;
         public static final String ACTION_FOUND="found", ACTION_NAME_CHANGED="name", ACTION_CLASS_CHANGED="class",
-            ACTION_ACL_CONNECTED="acl", EXTRA_DEVICE="", EXTRA_DISCOVERY_RESULT_TYPE="", EXTRA_RSSI="", EXTRA_NAME="",
-            EXTRA_CLASS="", EXTRA_TRANSPORT="transport";
+            ACTION_ACL_CONNECTED="acl", EXTRA_DEVICE="device", EXTRA_DISCOVERY_RESULT_TYPE="type", EXTRA_RSSI="rssi",
+            EXTRA_NAME="name", EXTRA_CLASS="class", EXTRA_TRANSPORT="transport";
+        public int deviceType = DEVICE_TYPE_CLASSIC;
+        public BluetoothDevice() {}
+        public BluetoothDevice(int type) { this.deviceType = type; }
         public boolean isConnected(int transport) { return BluetoothAdapter.bondedConnected; }
         public BluetoothClass getBluetoothClass() { return new BluetoothClass(); }
         public String getName() { return "test"; }
         public String getAddress() { return ""; }
-        public int getType() { return DEVICE_TYPE_CLASSIC; }
+        public int getType() { return deviceType; }
     """,
     "android.bluetooth.BluetoothClass": """
         public static class Device { public static class Major { public static final int AUDIO_VIDEO=1024; } }
@@ -131,15 +143,19 @@ STUBS = {
             return shortWrite ? size-1 : size;
         }
     """,
-    "dev.idroid.panel.Kernel": "static boolean carPlayBluetooth() { return true; }",
+    "dev.idroid.panel.Kernel": """
+        static boolean carPlay = true;
+        static boolean carPlayBluetooth() { return carPlay; }
+    """,
     "dev.idroid.panel.BluetoothLink": """
         static android.bluetooth.BluetoothAdapter adapter(android.content.Context c) {
             return new android.bluetooth.BluetoothAdapter();
         }
     """,
     "dev.idroid.panel.BluetoothOutput": """
+        static boolean hasActive = true;
         static android.bluetooth.BluetoothDevice active(android.content.Context c, android.bluetooth.BluetoothAdapter a) {
-            return new android.bluetooth.BluetoothDevice();
+            return hasActive ? new android.bluetooth.BluetoothDevice() : null;
         }
     """,
     "dev.idroid.panel.BluetoothCarPlay": """
@@ -172,10 +188,16 @@ public class InquiryReplay {
         AudioManager.musicActive = AudioManager.scoOn = false;
         AudioManager.mode = AudioManager.MODE_NORMAL;
         AudioManager.commDevice = null;
+        AudioManager.outputs = new AudioDeviceInfo[0];
         BluetoothManager.gattConnected = false;
         BluetoothAdapter.bondedConnected = false;
         BluetoothAdapter.connectedState = BluetoothProfile.STATE_CONNECTED;
+        BluetoothOutput.hasActive = true;
+        Kernel.carPlay = true;
+        Intent.action = BluetoothDevice.ACTION_ACL_CONNECTED;
         Intent.transport = BluetoothDevice.TRANSPORT_BREDR;
+        Intent.connState = BluetoothAdapter.STATE_CONNECTED;
+        Intent.extraDevice = null;
         Os.deadline = 5120;
         Log.last = null;
     }
@@ -195,7 +217,8 @@ public class InquiryReplay {
             check(Os.written >= 3100 && Os.written < 5120);
             check(pairing.candidate.sent != shortWrite);
             if (profile == 0) check(BluetoothAdapter.cancelled < 3100);
-        } else if (android.os.Build.VERSION.SDK_INT >= 37 && profile == BluetoothProfile.A2DP) {
+        } else if (android.os.Build.VERSION.SDK_INT >= 37 && profile == BluetoothProfile.A2DP
+                && BluetoothOutput.hasActive) {
             check(Os.written == 350 + 1280);
         } else if (expectStart) {
             check(Os.written == -1 && BluetoothAdapter.cancelled >= 5120);
@@ -221,13 +244,52 @@ public class InquiryReplay {
         resetAudio();
         AudioManager.mode = AudioManager.MODE_IN_CALL;
         scan(BluetoothProfile.HEADSET, false, false, false);
-        check("Classic discovery skipped: headset_voice".equals(Log.last));
+        check("Classic discovery skipped: bt_voice".equals(Log.last));
 
         // Active Bluetooth SCO communication device blocks discovery even in MODE_NORMAL.
         resetAudio();
         AudioManager.commDevice = new AudioDeviceInfo(AudioDeviceInfo.TYPE_BLUETOOTH_SCO);
         scan(BluetoothProfile.HEADSET, false, false, false);
-        check("Classic discovery skipped: headset_voice".equals(Log.last));
+        check("Classic discovery skipped: bt_voice".equals(Log.last));
+
+        // Active LE Audio call (TYPE_BLE_HEADSET) with NO Classic profiles connected must block discovery.
+        resetAudio();
+        BluetoothManager.gattConnected = true;
+        AudioManager.commDevice = new AudioDeviceInfo(AudioDeviceInfo.TYPE_BLE_HEADSET);
+        scan(0, false, false, false);
+        check("Classic discovery skipped: bt_voice".equals(Log.last));
+
+        // Active LE Audio media playback with NO Classic profiles connected must block discovery.
+        resetAudio();
+        BluetoothManager.gattConnected = true;
+        AudioManager.musicActive = true;
+        AudioManager.outputs = new AudioDeviceInfo[]{new AudioDeviceInfo(AudioDeviceInfo.TYPE_BLE_HEADSET)};
+        scan(0, false, false, false);
+        check("Classic discovery skipped: le_audio_playing".equals(Log.last));
+
+        // API 37 with connected A2DP but NO usable routed output (active() == null) and idle media
+        // must fall through to bounded Classic discovery instead of returning empty.
+        resetAudio();
+        BluetoothOutput.hasActive = false;
+        Os.deadline = 10_000;
+        scan(BluetoothProfile.A2DP, false, false, true);
+        check(BluetoothAdapter.cancelled == 6000);
+        check(Log.last == null);
+
+        // Non-CarPlay direct poll path with standby link caps at COEXIST_SCAN_MS (6 s).
+        resetAudio();
+        Kernel.carPlay = false;
+        BluetoothManager.gattConnected = true;
+        Os.deadline = 10_000;
+        SystemClock.now = 350;
+        BluetoothAdapter.connected = 0;
+        BluetoothAdapter.started = BluetoothAdapter.cancelled = -1;
+        Os.ended = false;
+        Os.acl = false;
+        BluetoothInquiry.scan(new Context(), new StructPollfd[]{new StructPollfd()},
+                new BluetoothDiscovery(), new BluetoothPairing(), 0);
+        check(BluetoothAdapter.started == 350);
+        check(BluetoothAdapter.cancelled == 6350);
 
         // API 36 CarPlay + standby vs active A2DP/HFP
         android.os.Build.VERSION.SDK_INT = 36;
@@ -249,6 +311,21 @@ public class InquiryReplay {
         // Mid-scan BLE ACL connect must NOT cancel Classic discovery.
         resetAudio();
         Intent.transport = BluetoothDevice.TRANSPORT_LE;
+        SystemClock.now = 350;
+        BluetoothAdapter.connected = 0;
+        BluetoothAdapter.started = BluetoothAdapter.cancelled = -1;
+        Os.ended = false;
+        Os.acl = true;
+        BluetoothInquiry.scan(new Context(), new StructPollfd[]{new StructPollfd()},
+                new BluetoothDiscovery(), new BluetoothPairing(), 0);
+        check(BluetoothAdapter.started == 350);
+        check(BluetoothAdapter.cancelled >= 5120);
+
+        // Mid-scan LE-only ACTION_CONNECTION_STATE_CHANGED must NOT cancel Classic discovery.
+        resetAudio();
+        Intent.action = BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED;
+        Intent.connState = BluetoothAdapter.STATE_CONNECTED;
+        Intent.extraDevice = new BluetoothDevice(BluetoothDevice.DEVICE_TYPE_LE);
         SystemClock.now = 350;
         BluetoothAdapter.connected = 0;
         BluetoothAdapter.started = BluetoothAdapter.cancelled = -1;
